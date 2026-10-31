@@ -1,0 +1,34 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "WINE: build mod",
+      "type": "shell",
+      "command": "build-wine",
+      "args": ["--release"],
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
+    },
+
+    {
+      "label": "VM: build SE",
+      "type": "shell",
+      "command": "build-wine",
+      "args": ["--oldrim"],
+      "group": { "kind": "build", "isDefault": false },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
+    },
+
+    {
+      "label": "VM: build Clean",
+      "type": "shell",
+      "command": "build-wine",
+      "args": ["--clean"],
+      "group": { "kind": "build", "isDefault": false },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
+    },
+  ]
+}
