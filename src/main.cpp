@@ -5,16 +5,11 @@
 #include <string>
 #include <thread>
 
-#include "API/FUCK_API.h"
 #include "DeathDefianceSystemAPI.h"
-#include "RE/H/HUDNotifications.h"
-#include "RE/M/Misc.h"
-#include "RE/S/SpellItem.h"
 #include "imgui.h"
 #define NOMINMAX
 #include "st-fui.h"
 #include "st-hooks.h"
-
 
 namespace SOM
 {
@@ -34,6 +29,7 @@ inline constexpr float DEF_MIN_HOURS_SLEEP          = 8.0f;
 inline constexpr uint32_t DEF_LOCATION_DIFF         = 2;
 inline constexpr uint32_t DEF_HEAL_PERCENTAGE_ENEMY = 100;
 inline constexpr bool DEF_SHOW_NOTIF                = true;
+inline constexpr bool DEF_ALLOW_GHOST               = true;
 
 } // namespace LOAD
 
@@ -47,6 +43,7 @@ inline REX::TOML::F32 min_sleep_hours{LOAD::SEC_SET, "fMinSleepDuration", LOAD::
 inline REX::TOML::U32 location_difficulty{LOAD::SEC_SET, "uLocationDifficulty", LOAD::DEF_LOCATION_DIFF};
 inline REX::TOML::U32 heal_percentage_enemies{LOAD::SEC_SET, "uEnemyHealPercent", LOAD::DEF_HEAL_PERCENTAGE_ENEMY};
 inline REX::TOML::Bool show_notification{LOAD::SEC_SET, "bShowNotifications", LOAD::DEF_SHOW_NOTIF};
+inline REX::TOML::Bool allow_ghost_form{LOAD::SEC_SET, "bAllowGhostForm", LOAD::DEF_ALLOW_GHOST};
 
 void Update(const bool a_save = false)
 {
@@ -160,6 +157,8 @@ inline constexpr auto SLEEP_DUR{"Min Sleep Duration"};
 inline constexpr auto LOC_DIFF{"Location Difficulty"};
 inline constexpr auto HEAL_PERC_ENEM{"Enemy Heal Percent"};
 inline constexpr auto SHOW_NOTIF{"Show Notifications"};
+inline constexpr auto ALLOW_GHOST{"Allow Ghost Form"};
+inline constexpr auto PREPARE_UNINSTALL{"Prepare Uninstall"};
 } // namespace LAB
 namespace HEL
 {
@@ -171,6 +170,9 @@ inline constexpr auto LOC_DIFF{"Location where sleep can cure injuries\n0 = Anyw
                                "(non-dungeons)\n2 = Only in Inns/Player Homes"};
 inline constexpr auto HEAL_PERC_ENEM{"Amount of health restored for nearby enemies when you die. In percent"};
 inline constexpr auto SHOW_NOTIF{"Show notification for stress increase and gold loss"};
+inline constexpr auto ALLOW_GHOST{"Allow ghost form (toggle only has effect if you aren't a ghost already)"};
+inline constexpr auto PREPARE_UNINSTALL{
+    "Prepares your character for uninstalling of the mod. This removes the spells added to the player by this mod"};
 } // namespace HEL
 } // namespace DEFINE
 
@@ -240,6 +242,8 @@ struct IGMenu : FUCK::ITool
     void DrawSystem();
     void LoadSettings();
     void ResetSettings();
+    void SafeRemoveSpell(RE::SpellItem* a_spell);
+    void UninstallPrepare();
 
     uint32_t percentage_penalty{50};
     uint32_t percentage_gold_loss{20};
@@ -248,6 +252,7 @@ struct IGMenu : FUCK::ITool
     uint32_t location_difficulty{2};
     uint32_t heal_percentage_enemies{100};
     bool show_notification{true};
+    bool allow_ghost_form{true};
     std::vector<std::string> diffi{"Anywhere", "Safe Places", "Inns & Homes"};
 };
 void IGMenu::Draw()
@@ -284,12 +289,17 @@ void IGMenu::DrawMenu()
     FUCKUtil::SliderInt<uint32_t>(LAB::HEAL_PERC_ENEM, heal_percentage_enemies, CONF::heal_percentage_enemies, 0, 100,
                                   HEL::HEAL_PERC_ENEM, "%d%%");
     FUCKUtil::Checkbox(LAB::SHOW_NOTIF, show_notification, CONF::show_notification, HEL::SHOW_NOTIF);
+    FUCKUtil::Checkbox(LAB::ALLOW_GHOST, allow_ghost_form, CONF::allow_ghost_form, HEL::ALLOW_GHOST);
 }
 void IGMenu::DrawSystem()
 {
     if (FUCK::Button("Reset Settings"))
     {
         ResetSettings();
+    }
+    if (FUCKUtil::ButtonHint(DEFINE::LAB::PREPARE_UNINSTALL, DEFINE::HEL::PREPARE_UNINSTALL))
+    {
+        UninstallPrepare();
     }
 }
 void IGMenu::LoadSettings()
@@ -301,6 +311,7 @@ void IGMenu::LoadSettings()
     location_difficulty     = CONF::location_difficulty.GetValue();
     heal_percentage_enemies = CONF::heal_percentage_enemies.GetValue();
     show_notification       = CONF::show_notification.GetValue();
+    allow_ghost_form        = CONF::allow_ghost_form.GetValue();
 }
 void IGMenu::ResetSettings()
 {
@@ -311,6 +322,7 @@ void IGMenu::ResetSettings()
     location_difficulty     = CONF::LOAD::DEF_LOCATION_DIFF;
     heal_percentage_enemies = CONF::LOAD::DEF_HEAL_PERCENTAGE_ENEMY;
     show_notification       = CONF::LOAD::DEF_SHOW_NOTIF;
+    allow_ghost_form        = CONF::LOAD::DEF_ALLOW_GHOST;
 
     CONF::percentage_penalty.SetValue(percentage_penalty);
     CONF::percentage_gold_loss.SetValue(percentage_gold_loss);
@@ -319,7 +331,27 @@ void IGMenu::ResetSettings()
     CONF::location_difficulty.SetValue(location_difficulty);
     CONF::heal_percentage_enemies.SetValue(heal_percentage_enemies);
     CONF::show_notification.SetValue(show_notification);
+    CONF::allow_ghost_form.SetValue(allow_ghost_form);
     CONF::Update(true);
+}
+void IGMenu::SafeRemoveSpell(RE::SpellItem* a_spell)
+{
+    auto pl = RE::PlayerCharacter::GetSingleton();
+    if (pl && a_spell)
+    {
+
+        if (pl->HasSpell(a_spell))
+        {
+            pl->RemoveSpell(a_spell);
+        }
+    }
+}
+void IGMenu::UninstallPrepare()
+{
+    SafeRemoveSpell(FORM::g_extraSpellOnDeath);
+    SafeRemoveSpell(FORM::g_HealthSpell);
+    SafeRemoveSpell(FORM::g_MagickaSpell);
+    SafeRemoveSpell(FORM::g_StaminaSpell);
 }
 
 
@@ -593,7 +625,6 @@ void Penalties::CastExtraSpell(RE::Actor* a_actor)
     CastPenalty(a_actor, FORM::g_extraSpellOnDeath);
 }
 
-
 struct GetBaseAV
 {
     static float Call(RE::ActorValueOwner* a_avOwner, RE::ActorValue a_av);
@@ -814,7 +845,6 @@ void PlayerPotion::Call(RE::PlayerCharacter* a_this, RE::AlchemyItem* a_alch, RE
     }
     func(a_this, a_alch, a_extra);
 }
-
 
 // here's where the alt death actually works
 // anything else is basically the effects that work on death prevention
