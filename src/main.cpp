@@ -37,6 +37,9 @@ inline constexpr bool DEF_SHOW_NOTIF                = true;
 
 } // namespace LOAD
 
+// maybe add an extra option for the "notification" duration, but for now, 8 seconds are fine
+// could also add one for the bleedout duration, but i don't think it'll serve any purpose if added
+// old version of the mod had a death counter, i don't think I'll add this one again
 inline REX::TOML::U32 percentage_penalty{LOAD::SEC_SET, "uPenaltyPercentage", LOAD::DEF_PERC_PEN};
 inline REX::TOML::U32 percentage_gold_loss{LOAD::SEC_SET, "uPercentageGoldLost", LOAD::DEF_PERCENT_GOLD};
 inline REX::TOML::F32 stress_increase{LOAD::SEC_SET, "fStressIncrease", LOAD::DEF_STRESS_INCREASE};
@@ -136,7 +139,7 @@ void LoadForms()
 
 } // namespace FORM
 
-
+// this is the ingame menu with FLICK. SKSE Menu Framework is not and won't be supported anymore. No reason to.
 namespace MENU
 {
 inline std::string g_goldMessage{};
@@ -171,6 +174,7 @@ inline constexpr auto SHOW_NOTIF{"Show notification for stress increase and gold
 } // namespace HEL
 } // namespace DEFINE
 
+// poor-men's notifications cause in bleedout mode, notifications are not shown
 struct NotifOverlay : FUCK::IWindow
 {
     const char* Id() const override { return "NotifOverride"; }
@@ -200,9 +204,12 @@ void NotifOverlay::Draw()
 }
 ImVec2 NotifOverlay::GetDefaultPos() const
 {
-
+    // until i know how to get the notification box position, this will do
     return ImVec2(20, 15);
 }
+
+// cache the string cause it is read from a message record which can't really change while the game is running
+// easy to translate if needed, easy to change via xedit
 void NotifOverlay::OnInit()
 {
     RE::BSString text{};
@@ -330,7 +337,7 @@ void RegisterIGMenu()
 
 } // namespace MENU
 
-
+// not used yet, might be implemented in the esm, but leaving it here for the idea for now
 struct Teleport
 {
 };
@@ -366,7 +373,7 @@ void DeathHandler::ManageGoldLoss(RE::Actor* a_actor)
         std::clamp<int32_t>(static_cast<int32_t>(total_gold * (CONF::percentage_gold_loss.GetValue() / 100.0f)),
                             GLOBALS::MIN_GOLD_REMOVED, total_gold);
 
-
+    // Removing more than the player has does not cause issues, it only ever goes to 0 and not below
     pl->RemoveItem(FORM::g_goldItem, remove_amount, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
 
     if (CONF::show_notification.GetValue())
@@ -408,21 +415,22 @@ void DeathHandler::ManageEnemyHeal(RE::Actor* a_target)
         {
             continue;
         }
-        logs::info("currently healed actor is: {}", act->GetName());
+        logs::debug("currently healed actor is: {}", act->GetName());
         auto max = act->GetMaxHealth();
         act->RestoreActorValue(RE::ActorValue::kHealth, max * modi);
     }
 }
-void DeathHandler::StaggerSurroundingEnemies(RE::Actor* a_target) {
+// used for immortal. Immortal = enemy is 10 levels or more below target and an animal
+void DeathHandler::StaggerSurroundingEnemies(RE::Actor* a_target)
+{
 
     std::vector<RE::Actor*> enem{};
     enem = ActorUtil::GetNearbyActors(a_target, 1024, false);
-    for (auto e : enem){
+    for (auto e : enem)
+    {
         e->TryStagger(1.0, a_target);
     }
-
 }
-
 
 struct StressHandler
 {
@@ -435,6 +443,8 @@ struct StressHandler
 };
 bool StressHandler::CanApplyStress(bool a_forIncrease)
 {
+    // stress disabled is the bool that gets set to false if Stress and Fear fails to load (by not being used for
+    // example)
     if (FORM::STRESS::g_stressDisabled)
     {
         return false;
@@ -461,6 +471,9 @@ void StressHandler::IncreaseStress(float a_amount)
     }
     FORM::STRESS::stress_total_glob->value =
         std::clamp(FORM::STRESS::stress_total_glob->value + a_amount, GLOBALS::MIN_STRESS, GLOBALS::MAX_STRESS);
+
+    // maybe make this its own helper function cause it has exactly nothing to do with stress. i hope the 8s thread
+    // doesn't come to bite me later :)
     if (CONF::show_notification.GetValue())
     {
         MENU::g_notifOverlay.SetOpen(true);
@@ -573,6 +586,8 @@ void Penalties::OnCure(RE::Actor* a_actor)
     a_actor->RemoveSpell(FORM::g_MagickaSpell);
     a_actor->RemoveSpell(FORM::g_extraSpellOnDeath);
 }
+
+// not really a penalty, but i didn't want to rename the helper
 void Penalties::CastExtraSpell(RE::Actor* a_actor)
 {
     CastPenalty(a_actor, FORM::g_extraSpellOnDeath);
@@ -745,6 +760,8 @@ struct EffectApply : REX::Singleton<EffectApply>, RE::BSTEventSink<RE::TESMagicE
 RES EffectApply::ProcessEvent(const RE::TESMagicEffectApplyEvent* a_event,
                               RE::BSTEventSource<RE::TESMagicEffectApplyEvent>*)
 {
+    // this gets spammed for every spell and every effect on every spell.
+    // i hope my early returns make it easier on the game
     if (!a_event)
     {
         return RES::kContinue;
@@ -823,6 +840,7 @@ struct Phoenix : public DDS::DeathRegisterBase
 
         if (a_target && !a_target->IsPlayerRef())
         {
+            // NPCs need the token in their inventory in order to get revived
             auto count = a_target->GetItemCount(FORM::g_reviveToken);
             if (count >= 1)
             {
