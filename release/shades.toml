@@ -1,0 +1,7 @@
+[Settings]
+uPenaltyPercentage = 50
+uPercentageGoldLost = 20
+fStressIncrease = 15.0
+fMinSleepDuration = 8.0
+uLocationDifficulty = 2
+uEnemyHealPercent = 100

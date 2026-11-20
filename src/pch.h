@@ -1,13 +1,19 @@
 #pragma once
+#define NOMINMAX
 #include <RE/Skyrim.h>
 
 #include <SKSE/SKSE.h>
 
+#include <REX/REX/TOML.h>
+#include <SimpleIni.h>
 #include <styyx-utils.h>
 
+#include "SKSE/Impl/PCH.h"
+#define NOMINMAX
 using namespace StyyxUtil;
 using namespace std::literals;
 namespace logs = SKSE::log;
+
 
 #if defined(SKYRIM_SUPPORT_AE) || defined(ENABLE_SKYRIM_AE)
 #define SKSE_TEMPLATE_SKYRIM_AE 1
@@ -35,3 +41,22 @@ namespace logs = SKSE::log;
 #endif
 
 #define DLLEXPORT __declspec(dllexport)
+
+namespace SOM
+{
+namespace GLOBALS
+{
+inline constexpr float MAX_STRESS         = 100.f;
+inline constexpr float MIN_STRESS         = 0.0f;
+inline constexpr int32_t MIN_GOLD_REMOVED = 50;
+inline constexpr auto RESURRECT_WORD      = "DoResurrect";
+inline constexpr auto CURE_KEYWORD        = "CureInjury";
+inline constexpr float BLEEDOUT_TIME      = 20.f;
+} // namespace GLOBALS
+} // namespace SOM
+
+namespace HOOK
+{
+inline static auto g_IDPlayerPotion     = RELOCATION_ID(39604, 40690);
+inline static auto g_OffsetPlayerPotion = OFFSET(0x15, 0x15);
+} // namespace HOOK

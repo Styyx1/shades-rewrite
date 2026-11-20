@@ -8,10 +8,10 @@ local clib_path = os.getenv("CLIB_PATH")
 local util_path = os.getenv("ST_UTIL_PATH")
 
 includes(clib_path, util_path)
-local MOD_NAME = {{MOD_NAME}}
-local MOD_VERSION = {{MOD_VERSION}}
-local MOD_DESC = {{MOD_DESC}}
-local MOD_LICENSE = {{MOD_LICENSE}}
+local MOD_NAME = "styyx-shades"
+local MOD_VERSION = "4.0.0"
+local MOD_DESC = "Death alternative mod"
+local MOD_LICENSE = "proprietary"
 set_project(MOD_NAME)
 set_version(MOD_VERSION)
 set_license(MOD_LICENSE)
@@ -29,7 +29,9 @@ if get_config("skyrim_ae") == nil then
     set_config("skyrim_ae", true)
 end
 
-{{ADDITIONAL_CONFIGS}}
+set_config("use-hook-utils", true)
+set_config("use-fui", true)
+set_config("rex_toml", true)
 
 -- add plugin target
 target(MOD_NAME)

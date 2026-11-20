@@ -1,9 +1,9 @@
-modname = "PlaceHolder"
-license = "PlaceHolder"
-description = "PlaceHolder"
-modversion = "1.0.0"
+modname = "styyx-shades"
+license = "proprietary"
+description = "Death alternative mod"
+modversion = "4.0.0"
 
 [Configs]
-#rex_toml = true
-#use-fui = true
-#use-hook-utils = true
+rex_toml = true
+use-fui = true
+use-hook-utils = true

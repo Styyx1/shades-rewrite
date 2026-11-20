@@ -4,8 +4,8 @@
     {
       "label": "WINE: build mod",
       "type": "shell",
-      "command": "build-wine",
-      "args": ["--release"],
+      "command": "modtool",
+      "args": ["build"],
       "group": { "kind": "build", "isDefault": true },
       "problemMatcher": [],
       "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
@@ -14,8 +14,8 @@
     {
       "label": "VM: build SE",
       "type": "shell",
-      "command": "build-wine",
-      "args": ["--oldrim"],
+      "command": "modtool",
+      "args": ["build", "--oldrim"],
       "group": { "kind": "build", "isDefault": false },
       "problemMatcher": [],
       "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
@@ -24,8 +24,8 @@
     {
       "label": "VM: build Clean",
       "type": "shell",
-      "command": "build-wine",
-      "args": ["--clean"],
+      "command": "modtool",
+      "args": ["build","--clean"],
       "group": { "kind": "build", "isDefault": false },
       "problemMatcher": [],
       "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
