@@ -5,3 +5,7 @@ fStressIncrease = 15.0
 fMinSleepDuration = 8.0
 uLocationDifficulty = 2
 uEnemyHealPercent = 100
+bShowNotifications = true
+bAllowGhostForm = true
+bReviveCell = true
+bDieAsGhost = true

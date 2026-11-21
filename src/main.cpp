@@ -6,6 +6,7 @@
 #include <thread>
 
 #include "DeathDefianceSystemAPI.h"
+#include "RE/B/BSExtraData.h"
 #include "imgui.h"
 #define NOMINMAX
 #include "st-fui.h"
@@ -30,6 +31,8 @@ inline constexpr uint32_t DEF_LOCATION_DIFF         = 2;
 inline constexpr uint32_t DEF_HEAL_PERCENTAGE_ENEMY = 100;
 inline constexpr bool DEF_SHOW_NOTIF                = true;
 inline constexpr bool DEF_ALLOW_GHOST               = true;
+inline constexpr bool DEF_REVIVE_CELL               = true;
+inline constexpr bool DEF_DIE_WHEN_GHOST            = true;
 
 } // namespace LOAD
 
@@ -44,6 +47,8 @@ inline REX::TOML::U32 location_difficulty{LOAD::SEC_SET, "uLocationDifficulty", 
 inline REX::TOML::U32 heal_percentage_enemies{LOAD::SEC_SET, "uEnemyHealPercent", LOAD::DEF_HEAL_PERCENTAGE_ENEMY};
 inline REX::TOML::Bool show_notification{LOAD::SEC_SET, "bShowNotifications", LOAD::DEF_SHOW_NOTIF};
 inline REX::TOML::Bool allow_ghost_form{LOAD::SEC_SET, "bAllowGhostForm", LOAD::DEF_ALLOW_GHOST};
+inline REX::TOML::Bool revive_cell{LOAD::SEC_SET, "bReviveCell", LOAD::DEF_REVIVE_CELL};
+inline REX::TOML::Bool die_as_ghost{LOAD::SEC_SET, "bDieAsGhost", LOAD::DEF_DIE_WHEN_GHOST};
 
 void Update(const bool a_save = false)
 {
@@ -159,6 +164,8 @@ inline constexpr auto HEAL_PERC_ENEM{"Enemy Heal Percent"};
 inline constexpr auto SHOW_NOTIF{"Show Notifications"};
 inline constexpr auto ALLOW_GHOST{"Allow Ghost Form"};
 inline constexpr auto PREPARE_UNINSTALL{"Prepare Uninstall"};
+inline constexpr auto REVIVE_CELL{"Revive Cell"};
+inline constexpr auto DIE_AS_GHOST{"Die as Ghost"};
 } // namespace LAB
 namespace HEL
 {
@@ -173,6 +180,8 @@ inline constexpr auto SHOW_NOTIF{"Show notification for stress increase and gold
 inline constexpr auto ALLOW_GHOST{"Allow ghost form (toggle only has effect if you aren't a ghost already)"};
 inline constexpr auto PREPARE_UNINSTALL{
     "Prepares your character for uninstalling of the mod. This removes the spells added to the player by this mod"};
+inline constexpr auto REVIVE_CELL{"Revive all NON-BOSS enemies in the cell you die in"};
+inline constexpr auto DIE_AS_GHOST{"If you die while in ghost form, you will die for real"};
 } // namespace HEL
 } // namespace DEFINE
 
@@ -253,6 +262,8 @@ struct IGMenu : FUCK::ITool
     uint32_t heal_percentage_enemies{100};
     bool show_notification{true};
     bool allow_ghost_form{true};
+    bool revive_cell{true};
+    bool die_as_ghost{true};
     std::vector<std::string> diffi{"Anywhere", "Safe Places", "Inns & Homes"};
 };
 void IGMenu::Draw()
@@ -290,6 +301,8 @@ void IGMenu::DrawMenu()
                                   HEL::HEAL_PERC_ENEM, "%d%%");
     FUCKUtil::Checkbox(LAB::SHOW_NOTIF, show_notification, CONF::show_notification, HEL::SHOW_NOTIF);
     FUCKUtil::Checkbox(LAB::ALLOW_GHOST, allow_ghost_form, CONF::allow_ghost_form, HEL::ALLOW_GHOST);
+    FUCKUtil::Checkbox(LAB::DIE_AS_GHOST, die_as_ghost, CONF::die_as_ghost, HEL::DIE_AS_GHOST);
+    FUCKUtil::Checkbox(LAB::REVIVE_CELL, revive_cell, CONF::revive_cell, HEL::REVIVE_CELL);
 }
 void IGMenu::DrawSystem()
 {
@@ -312,6 +325,8 @@ void IGMenu::LoadSettings()
     heal_percentage_enemies = CONF::heal_percentage_enemies.GetValue();
     show_notification       = CONF::show_notification.GetValue();
     allow_ghost_form        = CONF::allow_ghost_form.GetValue();
+    die_as_ghost            = CONF::die_as_ghost.GetValue();
+    revive_cell             = CONF::revive_cell.GetValue();
 }
 void IGMenu::ResetSettings()
 {
@@ -323,6 +338,8 @@ void IGMenu::ResetSettings()
     heal_percentage_enemies = CONF::LOAD::DEF_HEAL_PERCENTAGE_ENEMY;
     show_notification       = CONF::LOAD::DEF_SHOW_NOTIF;
     allow_ghost_form        = CONF::LOAD::DEF_ALLOW_GHOST;
+    die_as_ghost            = CONF::LOAD::DEF_DIE_WHEN_GHOST;
+    revive_cell             = CONF::LOAD::DEF_REVIVE_CELL;
 
     CONF::percentage_penalty.SetValue(percentage_penalty);
     CONF::percentage_gold_loss.SetValue(percentage_gold_loss);
@@ -332,6 +349,8 @@ void IGMenu::ResetSettings()
     CONF::heal_percentage_enemies.SetValue(heal_percentage_enemies);
     CONF::show_notification.SetValue(show_notification);
     CONF::allow_ghost_form.SetValue(allow_ghost_form);
+    CONF::die_as_ghost.SetValue(die_as_ghost);
+    CONF::revive_cell.SetValue(revive_cell);
     CONF::Update(true);
 }
 void IGMenu::SafeRemoveSpell(RE::SpellItem* a_spell)
@@ -339,7 +358,6 @@ void IGMenu::SafeRemoveSpell(RE::SpellItem* a_spell)
     auto pl = RE::PlayerCharacter::GetSingleton();
     if (pl && a_spell)
     {
-
         if (pl->HasSpell(a_spell))
         {
             pl->RemoveSpell(a_spell);
@@ -353,7 +371,6 @@ void IGMenu::UninstallPrepare()
     SafeRemoveSpell(FORM::g_MagickaSpell);
     SafeRemoveSpell(FORM::g_StaminaSpell);
 }
-
 
 inline IGMenu g_somTool;
 inline NotifOverlay g_notifOverlay;
@@ -381,6 +398,7 @@ struct DeathHandler
     static void HealAllEnemies(RE::Actor* a_diedActor);
     static void ManageEnemyHeal(RE::Actor* a_target);
     static void StaggerSurroundingEnemies(RE::Actor* a_target);
+    static void ReviveCell(RE::TESObjectCELL* a_cell);
 };
 void DeathHandler::HandleDeath(RE::Actor* a_actor)
 {
@@ -455,12 +473,57 @@ void DeathHandler::ManageEnemyHeal(RE::Actor* a_target)
 // used for immortal. Immortal = enemy is 10 levels or more below target and an animal
 void DeathHandler::StaggerSurroundingEnemies(RE::Actor* a_target)
 {
-
     std::vector<RE::Actor*> enem{};
     enem = ActorUtil::GetNearbyActors(a_target, 1024, false);
     for (auto e : enem)
     {
         e->TryStagger(1.0, a_target);
+    }
+}
+void DeathHandler::ReviveCell(RE::TESObjectCELL* a_cell)
+{
+
+    if (!a_cell)
+    {
+        return;
+    }
+    auto actors = a_cell->GetAllActorsInCell();
+    for (RE::Actor* actor : actors)
+    {
+        if (!actor)
+        {
+            continue;
+        }
+        if (actor->StartsDead())
+        {
+            continue;
+        }
+        if (actor->HasKeywordString("NotResurrect") || actor->GetActorBase()->HasKeywordString("NotResurrect"))
+        {
+            continue;
+        }
+        if (actor->GetActorBase()->IsSummonable())
+        {
+            continue;
+        }
+        bool is_boss = false;
+        auto loc     = a_cell->GetLocation();
+        if (loc && !loc->promotedRefs.empty())
+        {
+            for (auto& ref : loc->promotedRefs)
+            {
+                if (ref.get().get() && ref.get().get() == actor)
+                {
+                    is_boss = true;
+                    break;
+                }
+            }
+        }
+        if (is_boss)
+        {
+            continue;
+        }
+        actor->Resurrect(true, true);
     }
 }
 
@@ -852,9 +915,8 @@ struct Phoenix : public DDS::DeathRegisterBase
 {
     DDS::MortalState GetDeathState(RE::Actor* a_target, RE::Actor* a_attacker, bool a_instant) override
     {
-        if (a_target && a_target->HasSpell(FORM::g_extraSpellOnDeath))
+        if (a_target && a_target->HasSpell(FORM::g_extraSpellOnDeath) && CONF::die_as_ghost.GetValue())
         {
-
             return DDS::MortalState::Death;
         }
 
@@ -863,7 +925,7 @@ struct Phoenix : public DDS::DeathRegisterBase
             return DDS::MortalState::Death;
         }
 
-        if (a_attacker && a_attacker->IsAnimal() && a_target->GetLevel() > a_attacker->GetLevel() + 5)
+        if (a_attacker && a_attacker->IsAnimal() && a_target->GetLevel() > a_attacker->GetLevel() + 10)
         {
             return DDS::MortalState::Immortal;
         }
@@ -890,9 +952,9 @@ struct Phoenix : public DDS::DeathRegisterBase
                 case DDS::MortalState::Downed:
                 {
                     Penalties::OnDeath(data.target());
+                    DeathHandler::StaggerSurroundingEnemies(data.target());
                     if (data.target()->IsPlayerRef())
                     {
-
                         StressHandler::HandleDeath(false);
                         return;
                     }
