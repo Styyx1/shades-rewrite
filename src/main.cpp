@@ -7,7 +7,11 @@
 
 #include "DeathDefianceSystemAPI.h"
 #include "RE/B/BSExtraData.h"
+#include "RE/T/TESGlobal.h"
+#include "REX/REX/TOML.h"
+#include "SKSE/Impl/PCH.h"
 #include "imgui.h"
+#include "st-misc.h"
 #define NOMINMAX
 #include "st-fui.h"
 #include "st-hooks.h"
@@ -49,6 +53,7 @@ inline REX::TOML::Bool show_notification{LOAD::SEC_SET, "bShowNotifications", LO
 inline REX::TOML::Bool allow_ghost_form{LOAD::SEC_SET, "bAllowGhostForm", LOAD::DEF_ALLOW_GHOST};
 inline REX::TOML::Bool revive_cell{LOAD::SEC_SET, "bReviveCell", LOAD::DEF_REVIVE_CELL};
 inline REX::TOML::Bool die_as_ghost{LOAD::SEC_SET, "bDieAsGhost", LOAD::DEF_DIE_WHEN_GHOST};
+inline REX::TOML::F32 chance_of_tp_stone{LOAD::SEC_SET, "fChanceTeleportToken", 100.f};
 
 void Update(const bool a_save = false)
 {
@@ -87,15 +92,16 @@ void FillGlobals()
 namespace LOAD
 {
 
-inline RE::FormID HEALTH_SPELL   = 0x7;
-inline RE::FormID STAM_SPELL     = 0x8;
-inline RE::FormID MAG_SPELL      = 0x9;
-inline RE::FormID PERCENT_GLOBAL = 0xa;
-inline RE::FormID REVIVE_TOKEN   = 0xb;
-inline RE::FormID GOLD_AMOUNT    = 0xd;
-inline RE::FormID STRESS_MESSAGE = 0xe;
-inline RE::FormID EXTRA_SPELL    = 0x13;
-inline auto MOD_NAME             = "shadesofmortality.esm";
+inline RE::FormID HEALTH_SPELL    = 0x7;
+inline RE::FormID STAM_SPELL      = 0x8;
+inline RE::FormID MAG_SPELL       = 0x9;
+inline RE::FormID PERCENT_GLOBAL  = 0xa;
+inline RE::FormID REVIVE_TOKEN    = 0xb;
+inline RE::FormID GOLD_AMOUNT     = 0xd;
+inline RE::FormID STRESS_MESSAGE  = 0xe;
+inline RE::FormID EXTRA_SPELL     = 0x13;
+inline RE::FormID CHANCE_TP_STONE = 0x16;
+inline auto MOD_NAME              = "shadesofmortality.esm";
 
 
 } // namespace LOAD
@@ -110,9 +116,19 @@ inline RE::BGSKeyword* g_cureKeyword{nullptr};
 inline RE::TESGlobal* g_goldRemoveAmount{nullptr};
 inline RE::BGSMessage* g_stressMessage{nullptr};
 inline RE::SpellItem* g_extraSpellOnDeath{nullptr};
+inline RE::TESGlobal* g_chanceTPStone{nullptr};
+
+void AdjustChanceGlobal(){
+    g_chanceTPStone->value = CONF::chance_of_tp_stone.GetValue();
+}
 
 void LoadForms()
 {
+    if(!MiscUtil::IsModLoaded(LOAD::MOD_NAME)){
+        auto MSG = std::format("Can not load {}, make sure it is enabled!", LOAD::MOD_NAME);
+        SKSE::stl::report_and_fail(MSG);
+    }
+
     const auto dh       = RE::TESDataHandler::GetSingleton();
     g_HealthSpell       = dh->LookupForm<RE::SpellItem>(LOAD::HEALTH_SPELL, LOAD::MOD_NAME);
     g_StaminaSpell      = dh->LookupForm<RE::SpellItem>(LOAD::STAM_SPELL, LOAD::MOD_NAME);
@@ -122,10 +138,13 @@ void LoadForms()
     g_goldRemoveAmount  = dh->LookupForm<RE::TESGlobal>(LOAD::GOLD_AMOUNT, LOAD::MOD_NAME);
     g_stressMessage     = dh->LookupForm<RE::BGSMessage>(LOAD::STRESS_MESSAGE, LOAD::MOD_NAME);
     g_extraSpellOnDeath = dh->LookupForm<RE::SpellItem>(LOAD::EXTRA_SPELL, LOAD::MOD_NAME);
+    g_chanceTPStone     = dh->LookupForm<RE::TESGlobal>(LOAD::CHANCE_TP_STONE, LOAD::MOD_NAME);
     g_cureKeyword       = RE::TESForm::LookupByEditorID<RE::BGSKeyword>(GLOBALS::CURE_KEYWORD);
 
     // vanilla
     g_goldItem = dh->LookupForm<RE::TESObjectMISC>(0xf, "Skyrim.esm");
+
+    AdjustChanceGlobal();
 
     // check if S&F is loaded without failing to load.
     if (MiscUtil::IsModLoaded("Stress and Fear.esp"))
@@ -138,6 +157,8 @@ void LoadForms()
         logs::info("Stress and Fear not loaded, proceed without stress integration");
     }
 }
+
+
 
 } // namespace FORM
 
@@ -166,6 +187,7 @@ inline constexpr auto ALLOW_GHOST{"Allow Ghost Form"};
 inline constexpr auto PREPARE_UNINSTALL{"Prepare Uninstall"};
 inline constexpr auto REVIVE_CELL{"Revive Cell"};
 inline constexpr auto DIE_AS_GHOST{"Die as Ghost"};
+inline constexpr auto CHANCE_TP_STONE{"Chance Teleport Stone"};
 } // namespace LAB
 namespace HEL
 {
@@ -182,6 +204,7 @@ inline constexpr auto PREPARE_UNINSTALL{
     "Prepares your character for uninstalling of the mod. This removes the spells added to the player by this mod"};
 inline constexpr auto REVIVE_CELL{"Revive all NON-BOSS enemies in the cell you die in"};
 inline constexpr auto DIE_AS_GHOST{"If you die while in ghost form, you will die for real"};
+inline constexpr auto CHANCE_TP_STONE{"Set the chance of a teleport stone to appear on vendors"};
 } // namespace HEL
 } // namespace DEFINE
 
@@ -264,6 +287,7 @@ struct IGMenu : FUCK::ITool
     bool allow_ghost_form{true};
     bool revive_cell{true};
     bool die_as_ghost{true};
+    float chance_of_tp_stone{100.f};
     std::vector<std::string> diffi{"Anywhere", "Safe Places", "Inns & Homes"};
 };
 void IGMenu::Draw()
@@ -283,6 +307,7 @@ void IGMenu::OnOpen()
 }
 void IGMenu::OnClose()
 {
+    FORM::AdjustChanceGlobal();
     CONF::Update(true);
 }
 
@@ -299,6 +324,8 @@ void IGMenu::DrawMenu()
                            false);
     FUCKUtil::SliderInt<uint32_t>(LAB::HEAL_PERC_ENEM, heal_percentage_enemies, CONF::heal_percentage_enemies, 0, 100,
                                   HEL::HEAL_PERC_ENEM, "%d%%");
+    FUCKUtil::SliderFloat(LAB::CHANCE_TP_STONE, chance_of_tp_stone, CONF::chance_of_tp_stone, 0.0f, 100.0f,
+                          HEL::CHANCE_TP_STONE, "%.2f%%");
     FUCKUtil::Checkbox(LAB::SHOW_NOTIF, show_notification, CONF::show_notification, HEL::SHOW_NOTIF);
     FUCKUtil::Checkbox(LAB::ALLOW_GHOST, allow_ghost_form, CONF::allow_ghost_form, HEL::ALLOW_GHOST);
     FUCKUtil::Checkbox(LAB::DIE_AS_GHOST, die_as_ghost, CONF::die_as_ghost, HEL::DIE_AS_GHOST);
@@ -351,6 +378,9 @@ void IGMenu::ResetSettings()
     CONF::allow_ghost_form.SetValue(allow_ghost_form);
     CONF::die_as_ghost.SetValue(die_as_ghost);
     CONF::revive_cell.SetValue(revive_cell);
+
+    FORM::AdjustChanceGlobal();
+
     CONF::Update(true);
 }
 void IGMenu::SafeRemoveSpell(RE::SpellItem* a_spell)
@@ -1003,11 +1033,13 @@ void SetGlobalPerc()
 void OnNewGame()
 {
     SetGlobalPerc();
+    SOM::FORM::AdjustChanceGlobal();
 }
 
 void OnGameLoaded()
 {
     SetGlobalPerc();
+    SOM::FORM::AdjustChanceGlobal();
 }
 
 void List(SKSE::MessagingInterface::Message* a_msg)
