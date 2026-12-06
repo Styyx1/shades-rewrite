@@ -9,3 +9,4 @@ bShowNotifications = true
 bAllowGhostForm = true
 bReviveCell = true
 bDieAsGhost = true
+fChanceTeleportToken = 100.0

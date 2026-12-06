@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <thread>
 
 #include "DeathDefianceSystemAPI.h"
 #include "RE/B/BSExtraData.h"
+#include "RE/F/FormTypes.h"
 #include "RE/T/TESGlobal.h"
 #include "REX/REX/TOML.h"
 #include "SKSE/Impl/PCH.h"
@@ -118,13 +120,57 @@ inline RE::BGSMessage* g_stressMessage{nullptr};
 inline RE::SpellItem* g_extraSpellOnDeath{nullptr};
 inline RE::TESGlobal* g_chanceTPStone{nullptr};
 
-void AdjustChanceGlobal(){
-    g_chanceTPStone->value = CONF::chance_of_tp_stone.GetValue();
+
+void LogFailure()
+{
+
+    std::vector<std::pair<RE::TESForm*, std::string_view>> logNames{
+        {g_HealthSpell, "Health Spell"},
+        {g_StaminaSpell, "Stamina Spell"},
+        {g_MagickaSpell, "Magicka Spell"},
+        {g_PenaltyPercent, "Penalty Percent"},
+        {g_goldItem, "Gold Item"},
+        {g_reviveToken, "Revive Token"},
+        {g_cureKeyword, "Cure Keyword"},
+        {g_goldRemoveAmount, "Gold Remove Amount"},
+        {g_stressMessage, "Stress Message"},
+        {g_extraSpellOnDeath, "Extra Spell"},
+        {g_chanceTPStone, "TP Stone Chance"},
+    };
+
+    for (auto& f : logNames)
+    {
+        if (!f.first)
+        {
+            logs::info("can not resolve {}", f.second);
+        }
+        else
+        {
+            auto type = f.first->GetFormType();
+            switch (type)
+            {
+                case RE::FormType::Keyword:
+                case RE::FormType::Global:
+                    logs::info("resolved {} to {}", f.second, f.first->GetFormEditorID());
+                    break;
+                default:
+                    logs::info("resolved {} to {}", f.second, f.first->GetName());
+                    break;
+            }
+        }
+    }
+}
+
+void AdjustChanceGlobal()
+{
+    g_chanceTPStone->value = 100.f - CONF::chance_of_tp_stone.GetValue();
 }
 
 void LoadForms()
 {
-    if(!MiscUtil::IsModLoaded(LOAD::MOD_NAME)){
+    logs::info("starting to resolve forms");
+    if (!MiscUtil::IsModLoaded(LOAD::MOD_NAME))
+    {
         auto MSG = std::format("Can not load {}, make sure it is enabled!", LOAD::MOD_NAME);
         SKSE::stl::report_and_fail(MSG);
     }
@@ -141,8 +187,11 @@ void LoadForms()
     g_chanceTPStone     = dh->LookupForm<RE::TESGlobal>(LOAD::CHANCE_TP_STONE, LOAD::MOD_NAME);
     g_cureKeyword       = RE::TESForm::LookupByEditorID<RE::BGSKeyword>(GLOBALS::CURE_KEYWORD);
 
+
     // vanilla
     g_goldItem = dh->LookupForm<RE::TESObjectMISC>(0xf, "Skyrim.esm");
+
+    LogFailure();
 
     AdjustChanceGlobal();
 
@@ -158,18 +207,20 @@ void LoadForms()
     }
 }
 
-
-
 } // namespace FORM
 
 // this is the ingame menu with FLICK. SKSE Menu Framework is not and won't be supported anymore. No reason to.
 namespace MENU
 {
+
 inline std::string g_goldMessage{};
 
 namespace DEFINE
 {
-
+// Menu definitions
+// LAB = label
+// HEL = help text
+// TIT = title
 namespace TIT
 {
 inline constexpr auto MENU_NAME = "Shades of Mortality";
@@ -212,7 +263,7 @@ inline constexpr auto CHANCE_TP_STONE{"Set the chance of a teleport stone to app
 struct NotifOverlay : FUCK::IWindow
 {
     const char* Id() const override { return "NotifOverride"; }
-    const char* Title() const override { return "TEST"; }
+    const char* Title() const override { return "DeathNotifs"; }
     void Draw() override;
     bool IsOpen() const override { return _isOpen; }
     void SetOpen(bool a_open) override { _isOpen = a_open; };
@@ -249,7 +300,6 @@ void NotifOverlay::OnInit()
     RE::BSString text{};
     FORM::g_stressMessage->GetDescription(text, FORM::g_stressMessage);
     message_text = text;
-    logs::info("message text is: {} coming from: {}", message_text, text.c_str());
 }
 
 
@@ -354,6 +404,7 @@ void IGMenu::LoadSettings()
     allow_ghost_form        = CONF::allow_ghost_form.GetValue();
     die_as_ghost            = CONF::die_as_ghost.GetValue();
     revive_cell             = CONF::revive_cell.GetValue();
+    chance_of_tp_stone      = CONF::chance_of_tp_stone.GetValue();
 }
 void IGMenu::ResetSettings()
 {
@@ -367,6 +418,7 @@ void IGMenu::ResetSettings()
     allow_ghost_form        = CONF::LOAD::DEF_ALLOW_GHOST;
     die_as_ghost            = CONF::LOAD::DEF_DIE_WHEN_GHOST;
     revive_cell             = CONF::LOAD::DEF_REVIVE_CELL;
+    chance_of_tp_stone      = 100.f;
 
     CONF::percentage_penalty.SetValue(percentage_penalty);
     CONF::percentage_gold_loss.SetValue(percentage_gold_loss);
@@ -378,6 +430,7 @@ void IGMenu::ResetSettings()
     CONF::allow_ghost_form.SetValue(allow_ghost_form);
     CONF::die_as_ghost.SetValue(die_as_ghost);
     CONF::revive_cell.SetValue(revive_cell);
+    CONF::chance_of_tp_stone.SetValue(chance_of_tp_stone);
 
     FORM::AdjustChanceGlobal();
 
@@ -416,11 +469,6 @@ void RegisterIGMenu()
 
 } // namespace MENU
 
-// not used yet, might be implemented in the esm, but leaving it here for the idea for now
-struct Teleport
-{
-};
-
 struct DeathHandler
 {
     static void HandleDeath(RE::Actor* a_actor);
@@ -434,6 +482,14 @@ void DeathHandler::HandleDeath(RE::Actor* a_actor)
 {
     ManageGoldLoss(a_actor);
     HealAllEnemies(a_actor);
+    if (a_actor->IsPlayerRef())
+    {
+        auto cell = a_actor->GetParentCell();
+        if (cell && cell->IsInteriorCell())
+        {
+            ReviveCell(cell);
+        }
+    }
 }
 void DeathHandler::ManageGoldLoss(RE::Actor* a_actor)
 {
@@ -507,7 +563,10 @@ void DeathHandler::StaggerSurroundingEnemies(RE::Actor* a_target)
     enem = ActorUtil::GetNearbyActors(a_target, 1024, false);
     for (auto e : enem)
     {
-        e->TryStagger(1.0, a_target);
+        if (e)
+        {
+            e->TryStagger(1.0, a_target);
+        }
     }
 }
 void DeathHandler::ReviveCell(RE::TESObjectCELL* a_cell)
@@ -574,6 +633,12 @@ bool StressHandler::CanApplyStress(bool a_forIncrease)
     {
         return false;
     }
+
+    if (!FORM::STRESS::stress_enabled_glob || !FORM::STRESS::stress_total_glob)
+    {
+        return false;
+    }
+
     if (FORM::STRESS::stress_enabled_glob->value < 1.0)
     {
         return false;
@@ -702,7 +767,8 @@ void Penalties::OnDeath(RE::Actor* a_actor)
 }
 void Penalties::OnCure(RE::Actor* a_actor)
 {
-    if (!a_actor || !FORM::g_HealthSpell || !FORM::g_MagickaSpell || !FORM::g_StaminaSpell)
+    if (!a_actor || !FORM::g_HealthSpell || !FORM::g_MagickaSpell || !FORM::g_StaminaSpell ||
+        !FORM::g_extraSpellOnDeath)
     {
         return;
     }
@@ -715,7 +781,10 @@ void Penalties::OnCure(RE::Actor* a_actor)
 // not really a penalty, but i didn't want to rename the helper
 void Penalties::CastExtraSpell(RE::Actor* a_actor)
 {
-    CastPenalty(a_actor, FORM::g_extraSpellOnDeath);
+    if (CONF::allow_ghost_form.GetValue())
+    {
+        CastPenalty(a_actor, FORM::g_extraSpellOnDeath);
+    }
 }
 
 struct GetBaseAV
@@ -728,6 +797,11 @@ float GetBaseAV::Call(RE::ActorValueOwner* a_avOwner, RE::ActorValue a_av)
     auto ac = skyrim_cast<RE::Character*>(a_avOwner);
     bool reduce{false};
     float ret = func(a_avOwner, a_av);
+
+    if (!FORM::g_HealthSpell || !FORM::g_StaminaSpell || !FORM::g_MagickaSpell)
+    {
+        return ret;
+    }
 
     if (ac)
     {
@@ -757,7 +831,7 @@ float GetBaseAV::Call(RE::ActorValueOwner* a_avOwner, RE::ActorValue a_av)
     }
 
     auto conf            = std::clamp<uint32_t>(CONF::percentage_penalty.GetValue(), 0, 99);
-    float reduction_modi = 1.0 - (CONF::percentage_penalty.GetValue() / 100.f);
+    float reduction_modi = 1.0 - (conf / 100.f);
 
     return reduce ? ret * reduction_modi : ret;
 }
@@ -945,6 +1019,7 @@ struct Phoenix : public DDS::DeathRegisterBase
 {
     DDS::MortalState GetDeathState(RE::Actor* a_target, RE::Actor* a_attacker, bool a_instant) override
     {
+
         if (a_target && a_target->HasSpell(FORM::g_extraSpellOnDeath) && CONF::die_as_ghost.GetValue())
         {
             return DDS::MortalState::Death;
@@ -955,7 +1030,7 @@ struct Phoenix : public DDS::DeathRegisterBase
             return DDS::MortalState::Death;
         }
 
-        if (a_attacker && a_attacker->IsAnimal() && a_target->GetLevel() > a_attacker->GetLevel() + 10)
+        if (a_attacker && a_attacker->IsAnimal() && a_target && a_target->GetLevel() > a_attacker->GetLevel() + 10)
         {
             return DDS::MortalState::Immortal;
         }
@@ -1011,12 +1086,17 @@ struct Phoenix : public DDS::DeathRegisterBase
     static void RegisterDDS()
     {
         auto dds_intfc = DeathDefianceSystemAPI::RequestInterface();
-        assert(dds_intfc);
+        if (!dds_intfc)
+        {
+            SKSE::stl::report_and_fail("Can not find Death Defiance System's dll, please make sure you have it "
+                                       "installed for your game version!");
+        }
         Phoenix* func = new Phoenix{};
         dds_intfc->Register(func, 10);
     }
 };
 } // namespace SOM
+
 
 void InstallHooks()
 {
@@ -1044,6 +1124,7 @@ void OnGameLoaded()
 
 void List(SKSE::MessagingInterface::Message* a_msg)
 {
+
     switch (a_msg->type)
     {
         case SKSE::MessagingInterface::kPostLoad:
