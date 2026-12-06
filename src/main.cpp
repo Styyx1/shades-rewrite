@@ -476,7 +476,7 @@ struct DeathHandler
     static void HealAllEnemies(RE::Actor* a_diedActor);
     static void ManageEnemyHeal(RE::Actor* a_target);
     static void StaggerSurroundingEnemies(RE::Actor* a_target);
-    static void ReviveCell(RE::TESObjectCELL* a_cell);
+    static void ReviveCell(RE::Actor* a_caller, RE::TESObjectCELL* a_cell);
 };
 void DeathHandler::HandleDeath(RE::Actor* a_actor)
 {
@@ -487,7 +487,7 @@ void DeathHandler::HandleDeath(RE::Actor* a_actor)
         auto cell = a_actor->GetParentCell();
         if (cell && cell->IsInteriorCell())
         {
-            ReviveCell(cell);
+            ReviveCell(a_actor, cell);
         }
     }
 }
@@ -503,14 +503,18 @@ void DeathHandler::ManageGoldLoss(RE::Actor* a_actor)
         return;
     }
 
-    auto pl         = RE::PlayerCharacter::GetSingleton();
-    auto total_gold = pl->GetItemCount(FORM::g_goldItem);
-    auto remove_amount =
-        std::clamp<int32_t>(static_cast<int32_t>(total_gold * (CONF::percentage_gold_loss.GetValue() / 100.0f)),
-                            GLOBALS::MIN_GOLD_REMOVED, total_gold);
+    auto pl          = RE::PlayerCharacter::GetSingleton();
+    auto total_gold  = pl->GetItemCount(FORM::g_goldItem);
+    auto remove_modi = CONF::percentage_gold_loss.GetValue() / 100.f;
 
-    // Removing more than the player has does not cause issues, it only ever goes to 0 and not below
-    pl->RemoveItem(FORM::g_goldItem, remove_amount, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+    auto remove_amount =
+        std::clamp<int32_t>(static_cast<int32_t>(total_gold * remove_modi), GLOBALS::MIN_GOLD_REMOVED, total_gold);
+
+    if (remove_modi > 0.0f)
+    {
+        // Removing more than the player has does not cause issues, it only ever goes to 0 and not below
+        pl->RemoveItem(FORM::g_goldItem, remove_amount, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+    }
 
     if (CONF::show_notification.GetValue())
     {
@@ -569,7 +573,7 @@ void DeathHandler::StaggerSurroundingEnemies(RE::Actor* a_target)
         }
     }
 }
-void DeathHandler::ReviveCell(RE::TESObjectCELL* a_cell)
+void DeathHandler::ReviveCell(RE::Actor* a_caller, RE::TESObjectCELL* a_cell)
 {
 
     if (!a_cell)
@@ -583,6 +587,11 @@ void DeathHandler::ReviveCell(RE::TESObjectCELL* a_cell)
         {
             continue;
         }
+
+        if(actor == a_caller){
+            continue;
+        }
+
         if (actor->StartsDead())
         {
             continue;
@@ -1019,7 +1028,6 @@ struct Phoenix : public DDS::DeathRegisterBase
 {
     DDS::MortalState GetDeathState(RE::Actor* a_target, RE::Actor* a_attacker, bool a_instant) override
     {
-
         if (a_target && a_target->HasSpell(FORM::g_extraSpellOnDeath) && CONF::die_as_ghost.GetValue())
         {
             return DDS::MortalState::Death;
