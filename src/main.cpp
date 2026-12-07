@@ -39,6 +39,7 @@ inline constexpr bool DEF_SHOW_NOTIF                = true;
 inline constexpr bool DEF_ALLOW_GHOST               = true;
 inline constexpr bool DEF_REVIVE_CELL               = true;
 inline constexpr bool DEF_DIE_WHEN_GHOST            = true;
+inline constexpr float DEF_BLEEDOUT_TIME            = 20.f;
 
 } // namespace LOAD
 
@@ -56,6 +57,7 @@ inline REX::TOML::Bool allow_ghost_form{LOAD::SEC_SET, "bAllowGhostForm", LOAD::
 inline REX::TOML::Bool revive_cell{LOAD::SEC_SET, "bReviveCell", LOAD::DEF_REVIVE_CELL};
 inline REX::TOML::Bool die_as_ghost{LOAD::SEC_SET, "bDieAsGhost", LOAD::DEF_DIE_WHEN_GHOST};
 inline REX::TOML::F32 chance_of_tp_stone{LOAD::SEC_SET, "fChanceTeleportToken", 100.f};
+inline REX::TOML::F32 bleedout_time{LOAD::SEC_SET, "fBleedoutTime", 20.f};
 
 void Update(const bool a_save = false)
 {
@@ -239,6 +241,7 @@ inline constexpr auto PREPARE_UNINSTALL{"Prepare Uninstall"};
 inline constexpr auto REVIVE_CELL{"Revive Cell"};
 inline constexpr auto DIE_AS_GHOST{"Die as Ghost"};
 inline constexpr auto CHANCE_TP_STONE{"Chance Teleport Stone"};
+inline constexpr auto BLEEDOUT_TIME{"Bleedout Time"};
 } // namespace LAB
 namespace HEL
 {
@@ -256,6 +259,7 @@ inline constexpr auto PREPARE_UNINSTALL{
 inline constexpr auto REVIVE_CELL{"Revive all NON-BOSS enemies in the cell you die in"};
 inline constexpr auto DIE_AS_GHOST{"If you die while in ghost form, you will die for real"};
 inline constexpr auto CHANCE_TP_STONE{"Set the chance of a teleport stone to appear on vendors"};
+inline constexpr auto BLEEDOUT_TIME{"Time until bleedout ends on its own"};
 } // namespace HEL
 } // namespace DEFINE
 
@@ -338,6 +342,7 @@ struct IGMenu : FUCK::ITool
     bool revive_cell{true};
     bool die_as_ghost{true};
     float chance_of_tp_stone{100.f};
+    float bleedout_time{20.f};
     std::vector<std::string> diffi{"Anywhere", "Safe Places", "Inns & Homes"};
 };
 void IGMenu::Draw()
@@ -376,6 +381,8 @@ void IGMenu::DrawMenu()
                                   HEL::HEAL_PERC_ENEM, "%d%%");
     FUCKUtil::SliderFloat(LAB::CHANCE_TP_STONE, chance_of_tp_stone, CONF::chance_of_tp_stone, 0.0f, 100.0f,
                           HEL::CHANCE_TP_STONE, "%.2f%%");
+    FUCKUtil::SliderFloat(LAB::BLEEDOUT_TIME, bleedout_time, CONF::bleedout_time, 5.f, 40.f, HEL::BLEEDOUT_TIME,
+                          "%.2fsec");
     FUCKUtil::Checkbox(LAB::SHOW_NOTIF, show_notification, CONF::show_notification, HEL::SHOW_NOTIF);
     FUCKUtil::Checkbox(LAB::ALLOW_GHOST, allow_ghost_form, CONF::allow_ghost_form, HEL::ALLOW_GHOST);
     FUCKUtil::Checkbox(LAB::DIE_AS_GHOST, die_as_ghost, CONF::die_as_ghost, HEL::DIE_AS_GHOST);
@@ -405,6 +412,7 @@ void IGMenu::LoadSettings()
     die_as_ghost            = CONF::die_as_ghost.GetValue();
     revive_cell             = CONF::revive_cell.GetValue();
     chance_of_tp_stone      = CONF::chance_of_tp_stone.GetValue();
+    bleedout_time           = CONF::bleedout_time.GetValue();
 }
 void IGMenu::ResetSettings()
 {
@@ -419,6 +427,7 @@ void IGMenu::ResetSettings()
     die_as_ghost            = CONF::LOAD::DEF_DIE_WHEN_GHOST;
     revive_cell             = CONF::LOAD::DEF_REVIVE_CELL;
     chance_of_tp_stone      = 100.f;
+    bleedout_time           = CONF::LOAD::DEF_BLEEDOUT_TIME;
 
     CONF::percentage_penalty.SetValue(percentage_penalty);
     CONF::percentage_gold_loss.SetValue(percentage_gold_loss);
@@ -431,6 +440,7 @@ void IGMenu::ResetSettings()
     CONF::die_as_ghost.SetValue(die_as_ghost);
     CONF::revive_cell.SetValue(revive_cell);
     CONF::chance_of_tp_stone.SetValue(chance_of_tp_stone);
+    CONF::bleedout_time.SetValue(bleedout_time);
 
     FORM::AdjustChanceGlobal();
 
@@ -588,7 +598,8 @@ void DeathHandler::ReviveCell(RE::Actor* a_caller, RE::TESObjectCELL* a_cell)
             continue;
         }
 
-        if(actor == a_caller){
+        if (actor == a_caller)
+        {
             continue;
         }
 
@@ -770,7 +781,7 @@ void Penalties::OnDeath(RE::Actor* a_actor)
     auto proc = a_actor->currentProcess;
     if (proc)
     {
-        proc->essentialDownTimer = GLOBALS::BLEEDOUT_TIME;
+        proc->essentialDownTimer = CONF::bleedout_time.GetValue();
     }
     DeathHandler::HandleDeath(a_actor);
 }

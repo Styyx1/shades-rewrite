@@ -10,3 +10,4 @@ bAllowGhostForm = true
 bReviveCell = true
 bDieAsGhost = true
 fChanceTeleportToken = 100.0
+fBleedoutTime = 20.0
