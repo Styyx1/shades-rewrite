@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <numeric>
 #include <string>
 #include <string_view>
 #include <thread>
 
 #include "DeathDefianceSystemAPI.h"
+#include "RE/A/ActorValueList.h"
 #include "RE/B/BSExtraData.h"
 #include "RE/F/FormTypes.h"
 #include "RE/T/TESGlobal.h"
@@ -168,6 +170,10 @@ void AdjustChanceGlobal()
     g_chanceTPStone->value = 100.f - CONF::chance_of_tp_stone.GetValue();
 }
 
+void AdjustPercGlobal(){
+    g_PenaltyPercent->value = CONF::percentage_penalty.GetValue();
+}
+
 void LoadForms()
 {
     logs::info("starting to resolve forms");
@@ -196,6 +202,7 @@ void LoadForms()
     LogFailure();
 
     AdjustChanceGlobal();
+    AdjustPercGlobal();
 
     // check if S&F is loaded without failing to load.
     if (MiscUtil::IsModLoaded("Stress and Fear.esp"))
@@ -363,6 +370,7 @@ void IGMenu::OnOpen()
 void IGMenu::OnClose()
 {
     FORM::AdjustChanceGlobal();
+    FORM::AdjustPercGlobal();
     CONF::Update(true);
 }
 
@@ -443,6 +451,7 @@ void IGMenu::ResetSettings()
     CONF::bleedout_time.SetValue(bleedout_time);
 
     FORM::AdjustChanceGlobal();
+    FORM::AdjustPercGlobal();
 
     CONF::Update(true);
 }
@@ -815,13 +824,13 @@ struct GetBaseAV
 float GetBaseAV::Call(RE::ActorValueOwner* a_avOwner, RE::ActorValue a_av)
 {
     auto ac = skyrim_cast<RE::Character*>(a_avOwner);
-    bool reduce{false};
-    float ret = func(a_avOwner, a_av);
-
     if (!FORM::g_HealthSpell || !FORM::g_StaminaSpell || !FORM::g_MagickaSpell)
     {
-        return ret;
+        return func(a_avOwner, a_av);
     }
+
+    auto conf            = std::clamp<uint32_t>(CONF::percentage_penalty.GetValue(), 0, 99);
+    float reduction_modi = 1.0f - (static_cast<float>(conf) / 100.f);
 
     if (ac)
     {
@@ -830,19 +839,19 @@ float GetBaseAV::Call(RE::ActorValueOwner* a_avOwner, RE::ActorValue a_av)
             case RE::ActorValue::kHealth:
                 if (ac->HasSpell(FORM::g_HealthSpell))
                 {
-                    reduce = true;
+                    return func(a_avOwner, a_av) * reduction_modi;
                 }
                 break;
             case RE::ActorValue::kMagicka:
                 if (ac->HasSpell(FORM::g_MagickaSpell))
                 {
-                    reduce = true;
+                    return func(a_avOwner, a_av) * reduction_modi;
                 }
                 break;
             case RE::ActorValue::kStamina:
                 if (ac->HasSpell(FORM::g_StaminaSpell))
                 {
-                    reduce = true;
+                    return func(a_avOwner, a_av) * reduction_modi;
                 }
                 break;
             default:
@@ -850,10 +859,8 @@ float GetBaseAV::Call(RE::ActorValueOwner* a_avOwner, RE::ActorValue a_av)
         }
     }
 
-    auto conf            = std::clamp<uint32_t>(CONF::percentage_penalty.GetValue(), 0, 99);
-    float reduction_modi = 1.0 - (conf / 100.f);
 
-    return reduce ? ret * reduction_modi : ret;
+    return func(a_avOwner, a_av);
 }
 
 namespace SLEEP
@@ -941,10 +948,6 @@ void SleepStop::ProcessStop()
 RES SleepStop::ProcessEvent(const RE::TESSleepStopEvent* a_event, RE::BSTEventSource<RE::TESSleepStopEvent>*)
 {
     if (!a_event)
-    {
-        return RES::kContinue;
-    }
-    if (a_event->interrupted)
     {
         return RES::kContinue;
     }
@@ -1133,12 +1136,14 @@ void OnNewGame()
 {
     SetGlobalPerc();
     SOM::FORM::AdjustChanceGlobal();
+    SOM::FORM::AdjustPercGlobal();
 }
 
 void OnGameLoaded()
 {
     SetGlobalPerc();
     SOM::FORM::AdjustChanceGlobal();
+    SOM::FORM::AdjustPercGlobal();
 }
 
 void List(SKSE::MessagingInterface::Message* a_msg)
